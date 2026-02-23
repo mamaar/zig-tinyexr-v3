@@ -1,0 +1,13 @@
+.{
+    .name = .zig_tinyexr,
+    .version = "0.0.1",
+    .dependencies = .{
+        .tinyexr = .{
+            .url = "https://github.com/syoyo/tinyexr/archive/refs/heads/release.zip",
+            .hash = "N-V-__8AAOPasQHWU0OR5lYSCXEbu_cOm_5LaZZo7UWJ0Dax",
+        },
+    },
+    .minimum_zig_version = "0.15.2",
+    .paths = .{""},
+    .fingerprint = 0xfee4ff93d8438928,
+}

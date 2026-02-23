@@ -1,0 +1,114 @@
+const tinyexr = @cImport({
+    @cInclude("tinyexr_c.h");
+});
+
+const std = @import("std");
+const testing = std.testing;
+
+pub const Version = .{
+    .major = tinyexr.TINYEXR_C_API_VERSION_MAJOR,
+    .minor = tinyexr.TINYEXR_C_API_VERSION_MINOR,
+    .patch = tinyexr.TINYEXR_C_API_VERSION_PATCH,
+    .apiVersion = tinyexr.TINYEXR_C_API_VERSION,
+};
+
+pub const Result = enum(c_int) {
+    Success = tinyexr.EXR_SUCCESS,
+
+    Incomplete = tinyexr.EXR_INCOMPLETE,
+    WouldBlock = tinyexr.EXR_WOULD_BLOCK,
+    Suspended = tinyexr.EXR_SUSPENDED,
+
+    InvalidHandle = tinyexr.EXR_ERROR_INVALID_HANDLE,
+    InvalidArgument = tinyexr.EXR_ERROR_INVALID_ARGUMENT,
+    OutOfMemory = tinyexr.EXR_ERROR_OUT_OF_MEMORY,
+    InvalidMagic = tinyexr.EXR_ERROR_INVALID_MAGIC,
+    InvalidVersion = tinyexr.EXR_ERROR_INVALID_VERSION,
+    InvalidData = tinyexr.EXR_ERROR_INVALID_DATA,
+    UnsupportedFormat = tinyexr.EXR_ERROR_UNSUPPORTED_FORMAT,
+    UnsupportedCompression = tinyexr.EXR_ERROR_UNSUPPORTED_COMPRESSION,
+    DecompressionFailed = tinyexr.EXR_ERROR_DECOMPRESSION_FAILED,
+    CompressionFailed = tinyexr.EXR_ERROR_COMPRESSION_FAILED,
+    Io = tinyexr.EXR_ERROR_IO,
+    BufferTooSmall = tinyexr.EXR_ERROR_BUFFER_TOO_SMALL,
+    Timeout = tinyexr.EXR_ERROR_TIMEOUT,
+    Cancelled = tinyexr.EXR_ERROR_CANCELLED,
+    NotReady = tinyexr.EXR_ERROR_NOT_READY,
+    MissingAttribute = tinyexr.EXR_ERROR_MISSING_ATTRIBUTE,
+    FetchFailed = tinyexr.EXR_ERROR_FETCH_FAILED,
+    OutOfBounds = tinyexr.EXR_ERROR_OUT_OF_BOUNDS,
+    AlreadyInitialized = tinyexr.EXR_ERROR_ALREADY_INITIALIZED,
+    NotInitialized = tinyexr.EXR_ERROR_NOT_INITIALIZED,
+    InvalidState = tinyexr.EXR_ERROR_INVALID_STATE,
+};
+
+/// Returns whether the EXR result is a success
+/// The logic is taken from the tinyexr library instead of using the C macro.
+pub fn succeeded(result: Result) bool {
+    return @intFromEnum(result) >= 0;
+}
+
+/// Returns whether the EXR result is an error.
+/// The logic is taken from the tinyexr library instead of using the C macro.
+pub fn failed(result: Result) bool {
+    return @intFromEnum(result) < 0;
+}
+
+pub const ExrError = error{
+    InvalidHandle,
+    InvalidArgument,
+    OutOfMemory,
+    InvalidMagic,
+    InvalidVersion,
+    InvalidData,
+    UnsupportedFormat,
+    UnsupportedCompression,
+    DecompressionFailed,
+    CompressionFailed,
+    Io,
+    BufferTooSmall,
+    Timeout,
+    Cancelled,
+    NotReady,
+    MissingAttribute,
+    FetchFailed,
+    OutOfBounds,
+    AlreadyInitialized,
+    NotInitialized,
+    InvalidState,
+};
+
+fn resultToError(res: Result) ExrError {
+    return switch (res) {
+        Result.Success, Result.Incomplete, Result.WouldBlock, Result.Suspended => @panic("expected error result"),
+        inline else => |tag| @field(ExrError, @tagName(tag)),
+    };
+}
+
+pub const DataSource = struct {
+    c: tinyexr.ExrDataSource,
+
+    pub fn initMemory(data: []const u8) ExrError!DataSource {
+        var ds: tinyexr.ExrDataSource = undefined;
+        const dataSourceResult: Result = @enumFromInt(tinyexr.exr_data_source_from_memory(@ptrCast(data.ptr), data.len, &ds));
+
+        if (failed(dataSourceResult)) {
+            return resultToError(dataSourceResult);
+        }
+
+        return .{
+            .c = ds,
+        };
+    }
+
+    pub fn deinit(_: @This()) void {}
+};
+
+test "exr magic" {
+    const ds = try DataSource.initMemory(&.{ 0x76, 0x2F, 0x31, 0x01 });
+    defer ds.deinit();
+}
+
+test "errors" {
+    try testing.expectEqual(ExrError.Io, resultToError(Result.Io));
+}
