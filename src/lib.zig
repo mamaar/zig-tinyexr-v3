@@ -9,7 +9,7 @@ pub const Version = .{
     .major = tinyexr.TINYEXR_C_API_VERSION_MAJOR,
     .minor = tinyexr.TINYEXR_C_API_VERSION_MINOR,
     .patch = tinyexr.TINYEXR_C_API_VERSION_PATCH,
-    .apiVersion = @as(u32, tinyexr.TINYEXR_C_API_VERSION),
+    .apiVersion = tinyexr.TINYEXR_C_API_VERSION,
 };
 
 pub const Result = enum(c_int) {
@@ -104,13 +104,18 @@ pub const DataSource = struct {
     pub fn deinit(_: @This()) void {}
 };
 
+fn error_callback(_: ?*anyopaque, _: [*c]const tinyexr.ExrErrorInfo) callconv(.c) void {
+    //_: Result = @enumFromInt(err.*.code);
+}
+
 pub const Context = struct {
     c: tinyexr.ExrContext,
+    create_info: tinyexr.ExrContextCreateInfo,
 
     pub fn create() ExrError!Context {
         var ctx: tinyexr.ExrContext = undefined;
-
         const info = tinyexr.ExrContextCreateInfo{
+            .error_callback = error_callback,
             .api_version = Version.apiVersion,
         };
 
@@ -121,11 +126,46 @@ pub const Context = struct {
 
         return .{
             .c = ctx,
+            .create_info = info,
         };
     }
 
     pub fn deinit(self: Context) void {
         tinyexr.exr_context_destroy(self.c);
+    }
+};
+
+pub const Decoder = struct {
+    c: tinyexr.ExrDecoder,
+
+    pub fn create(ctx: Context, source: DataSource) ExrError!Decoder {
+        var decoder: tinyexr.ExrDecoder = undefined;
+
+        const info = tinyexr.ExrDecoderCreateInfo{
+            .source = source.c,
+        };
+
+        const decResult: Result = @enumFromInt(tinyexr.exr_decoder_create(ctx.c, &info, &decoder));
+        if (failed(decResult)) {
+            return resultToError(decResult);
+        }
+
+        return .{
+            .c = decoder,
+        };
+    }
+
+    pub fn parseHeader(self: Decoder) !void {
+        var image: tinyexr.ExrImage = undefined;
+
+        const imageResult: Result = @enumFromInt(tinyexr.exr_decoder_parse_header(self.c, &image));
+        if (failed(imageResult)) {
+            return resultToError(imageResult);
+        }
+    }
+
+    pub fn deinit(self: Decoder) void {
+        tinyexr.exr_decoder_destroy(self.c);
     }
 };
 
@@ -141,4 +181,17 @@ test "errors" {
 test "context" {
     const ctx = try Context.create();
     defer ctx.deinit();
+}
+
+test "decoder" {
+    const ctx = try Context.create();
+    defer ctx.deinit();
+
+    const ds = try DataSource.fromMemory(&.{ 0x76, 0x2F, 0x31, 0x01, 0x03, 0x00, 0x00, 0x00 });
+    defer ds.deinit();
+
+    const dec = try Decoder.create(ctx, ds);
+    defer dec.deinit();
+
+    try testing.expectError(ExrError.InvalidVersion, dec.parseHeader());
 }
