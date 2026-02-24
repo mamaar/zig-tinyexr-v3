@@ -9,7 +9,7 @@ pub const Version = .{
     .major = tinyexr.TINYEXR_C_API_VERSION_MAJOR,
     .minor = tinyexr.TINYEXR_C_API_VERSION_MINOR,
     .patch = tinyexr.TINYEXR_C_API_VERSION_PATCH,
-    .apiVersion = tinyexr.TINYEXR_C_API_VERSION,
+    .apiVersion = @as(u32, tinyexr.TINYEXR_C_API_VERSION),
 };
 
 pub const Result = enum(c_int) {
@@ -88,7 +88,7 @@ fn resultToError(res: Result) ExrError {
 pub const DataSource = struct {
     c: tinyexr.ExrDataSource,
 
-    pub fn initMemory(data: []const u8) ExrError!DataSource {
+    pub fn fromMemory(data: []const u8) ExrError!DataSource {
         var ds: tinyexr.ExrDataSource = undefined;
         const dataSourceResult: Result = @enumFromInt(tinyexr.exr_data_source_from_memory(@ptrCast(data.ptr), data.len, &ds));
 
@@ -104,11 +104,41 @@ pub const DataSource = struct {
     pub fn deinit(_: @This()) void {}
 };
 
+pub const Context = struct {
+    c: tinyexr.ExrContext,
+
+    pub fn create() ExrError!Context {
+        var ctx: tinyexr.ExrContext = undefined;
+
+        const info = tinyexr.ExrContextCreateInfo{
+            .api_version = Version.apiVersion,
+        };
+
+        const ctxResult: Result = @enumFromInt(tinyexr.exr_context_create(&info, &ctx));
+        if (failed(ctxResult)) {
+            return resultToError(ctxResult);
+        }
+
+        return .{
+            .c = ctx,
+        };
+    }
+
+    pub fn deinit(self: Context) void {
+        tinyexr.exr_context_destroy(self.c);
+    }
+};
+
 test "exr magic" {
-    const ds = try DataSource.initMemory(&.{ 0x76, 0x2F, 0x31, 0x01 });
+    const ds = try DataSource.fromMemory(&.{ 0x76, 0x2F, 0x31, 0x01 });
     defer ds.deinit();
 }
 
 test "errors" {
     try testing.expectEqual(ExrError.Io, resultToError(Result.Io));
+}
+
+test "context" {
+    const ctx = try Context.create();
+    defer ctx.deinit();
 }
