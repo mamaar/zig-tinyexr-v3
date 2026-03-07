@@ -87,6 +87,9 @@ fn resultToError(res: Result) ExrError {
 
 pub const DataSource = struct {
     c: tinyexr.ExrDataSource,
+    mapped_data: ?[]align(std.heap.page_size_min) const u8,
+
+    pub const FromFileError = std.fs.File.OpenError || std.fs.File.GetEndPosError || std.posix.MMapError || ExrError;
 
     pub fn fromMemory(data: []const u8) ExrError!DataSource {
         var ds: tinyexr.ExrDataSource = undefined;
@@ -98,10 +101,36 @@ pub const DataSource = struct {
 
         return .{
             .c = ds,
+            .mapped_data = null,
         };
     }
 
-    pub fn deinit(_: @This()) void {}
+    pub fn fromFile(path: []const u8) FromFileError!DataSource {
+        const file = try std.fs.cwd().openFile(std.mem.sliceTo(path, 0), .{});
+        defer file.close();
+
+        const file_size = try file.getEndPos();
+        const mapped = try std.posix.mmap(null, file_size, std.posix.PROT.READ, .{ .TYPE = .SHARED }, file.handle, 0);
+
+        var ds: tinyexr.ExrDataSource = undefined;
+        const dataSourceResult: Result = @enumFromInt(tinyexr.exr_data_source_from_memory(@ptrCast(mapped.ptr), mapped.len, &ds));
+
+        if (failed(dataSourceResult)) {
+            std.posix.munmap(mapped);
+            return resultToError(dataSourceResult);
+        }
+
+        return .{
+            .c = ds,
+            .mapped_data = mapped,
+        };
+    }
+
+    pub fn deinit(self: DataSource) void {
+        if (self.mapped_data) |mapped| {
+            std.posix.munmap(mapped);
+        }
+    }
 };
 
 fn error_callback(_: ?*anyopaque, _: [*c]const tinyexr.ExrErrorInfo) callconv(.c) void {
@@ -135,6 +164,10 @@ pub const Context = struct {
     }
 };
 
+pub const Image = struct {
+    c: tinyexr.ExrImage,
+};
+
 pub const Decoder = struct {
     c: tinyexr.ExrDecoder,
 
@@ -155,13 +188,17 @@ pub const Decoder = struct {
         };
     }
 
-    pub fn parseHeader(self: Decoder) !void {
+    pub fn parseHeader(self: Decoder) ExrError!Image {
         var image: tinyexr.ExrImage = undefined;
 
         const imageResult: Result = @enumFromInt(tinyexr.exr_decoder_parse_header(self.c, &image));
         if (failed(imageResult)) {
             return resultToError(imageResult);
         }
+
+        return .{
+            .c = image,
+        };
     }
 
     pub fn deinit(self: Decoder) void {
@@ -183,6 +220,11 @@ test "context" {
     defer ctx.deinit();
 }
 
+test "fromFile - file not found" {
+    const result = DataSource.fromFile("nonexistent_file.exr");
+    try testing.expectError(error.FileNotFound, result);
+}
+
 test "decoder" {
     const ctx = try Context.create();
     defer ctx.deinit();
@@ -193,5 +235,6 @@ test "decoder" {
     const dec = try Decoder.create(ctx, ds);
     defer dec.deinit();
 
-    try testing.expectError(ExrError.InvalidVersion, dec.parseHeader());
+    const image = dec.parseHeader();
+    try testing.expectError(ExrError.InvalidVersion, image);
 }

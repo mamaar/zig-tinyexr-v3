@@ -6,6 +6,10 @@
             .url = "https://github.com/syoyo/tinyexr/archive/refs/heads/release.zip",
             .hash = "N-V-__8AAOPasQHWU0OR5lYSCXEbu_cOm_5LaZZo7UWJ0Dax",
         },
+        .@"openexr-images" = .{
+            .url = "https://github.com/AcademySoftwareFoundation/openexr-images/archive/refs/tags/v1.0.tar.gz",
+            .hash = "N-V-__8AAKmj5g9PxiyR96XcDR7faY2BefWFbrTm0QnIDgVi",
+        },
     },
     .minimum_zig_version = "0.15.2",
     .paths = .{""},

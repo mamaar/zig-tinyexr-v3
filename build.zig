@@ -33,5 +33,24 @@ pub fn build(b: *std.Build) void {
 
     const runModTests = b.addRunArtifact(modTests);
     const stepModTests = b.step("test", "Run tinyexr tests");
+
+    if (b.lazyDependency("openexr-images", .{})) |openexr_images| {
+        const testOptions = b.addOptions();
+        testOptions.addOptionPath("test_image_path", openexr_images.path(""));
+
+        const integrationMod = b.createModule(.{
+            .root_source_file = b.path("src/integration_tests.zig"),
+            .target = target,
+            .optimize = optimize,
+        });
+        integrationMod.addImport("tinyexr", mod);
+        integrationMod.addOptions("test_options", testOptions);
+
+        const integrationTests = b.addTest(.{
+            .root_module = integrationMod,
+        });
+        const runIntegrationTests = b.addRunArtifact(integrationTests);
+        stepModTests.dependOn(&runIntegrationTests.step);
+    }
     stepModTests.dependOn(&runModTests.step);
 }
